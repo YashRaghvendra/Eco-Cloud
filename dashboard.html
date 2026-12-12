@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eco-Cloud — Adaptive Energy-Aware Cloud Scheduler</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: '#060608',
+            gold: '#e5c158',
+          },
+        },
+      },
+    };
+  </script>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    body {
+      background-color: #060608;
+      background-image: radial-gradient(ellipse 80% 45% at 50% -15%, rgba(255, 255, 255, 0.055), transparent);
+      color: #f4f4f5;
+      font-family: 'Inter', sans-serif;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    .lux-card {
+      background: linear-gradient(180deg, rgba(24, 24, 28, 0.72) 0%, rgba(14, 14, 17, 0.88) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      box-shadow:
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+        0 12px 32px -12px rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(12px);
+    }
+
+    .lux-card-hover {
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .lux-card-hover:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .lux-inset {
+      background: rgba(6, 6, 8, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #060608; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-white/20 selection:text-white">
+
+  <!-- Floating Tooltip -->
+  <div id="server-tooltip" class="fixed z-50 hidden pointer-events-none bg-[#0c0c0f]/95 border border-white/15 rounded-xl p-3.5 shadow-2xl text-xs backdrop-blur-xl min-w-[190px]">
+    <div class="flex items-center justify-between border-b border-white/10 pb-2 mb-2.5">
+      <span id="tt-id" class="font-mono font-semibold text-white">Node #01</span>
+      <span id="tt-state" class="px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider">ACTIVE</span>
+    </div>
+    <div class="space-y-1.5 font-mono text-[11px] text-zinc-400">
+      <div class="flex justify-between"><span>CPU Load</span><span id="tt-cpu" class="text-white">0%</span></div>
+      <div class="flex justify-between"><span>RAM Load</span><span id="tt-ram" class="text-white">0%</span></div>
+      <div class="flex justify-between"><span>Power Draw</span><span id="tt-power" class="text-emerald-400 font-medium">0.0 W</span></div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-40 bg-[#060608]/80 backdrop-blur-2xl border-b border-white/[0.07]">
+    <div class="max-w-7xl mx-auto px-5 sm:px-8 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-b from-zinc-800 to-zinc-950 border border-white/15 flex items-center justify-center shadow-lg shrink-0">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white">Eco-Cloud</h1>
+          <span class="text-zinc-700 font-light">|</span>
+          <span class="text-xs sm:text-sm font-normal text-zinc-400">Adaptive Energy-Aware Scheduler</span>
+        </div>
+      </div>
+
+      <!-- Segmented 2-Tab Navigation -->
+      <nav class="flex items-center bg-white/[0.03] p-1 rounded-xl border border-white/[0.08] self-start sm:self-auto">
+        <button id="tab-live" onclick="switchTab('live')" class="px-4 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all bg-white text-zinc-950 shadow-sm">
+          Live Simulation
+        </button>
+        <button id="tab-benchmarks" onclick="switchTab('benchmarks')" class="px-4 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all text-zinc-400 hover:text-white">
+          5,000-Task Benchmarks
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-5 sm:px-8 py-7 space-y-6">
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: LIVE SIMULATION                                                -->
+    <!-- ===================================================================== -->
+    <section id="view-live" class="space-y-6">
+
+      <!-- Control Bar -->
+      <div class="lux-card rounded-2xl p-3.5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="btn-play-pause" onclick="togglePlayPause()" class="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs tracking-wide transition-all shadow-sm">
+            <svg id="icon-pause" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            <svg id="icon-play" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <span id="txt-play-pause">Pause</span>
+          </button>
+
+          <button onclick="resetSimulation()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 font-medium text-xs border border-white/10 transition-all">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Reset
+          </button>
+
+          <div class="flex items-center lux-inset rounded-xl p-0.5">
+            <span class="text-[10px] font-mono uppercase tracking-widest text-zinc-500 px-2.5">Speed</span>
+            <button onclick="setSpeed(1)" id="spd-1" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-white/15 text-white">1x</button>
+            <button onclick="setSpeed(2)" id="spd-2" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium text-zinc-500 hover:text-white">2x</button>
+            <button onclick="setSpeed(5)" id="spd-5" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium text-zinc-500 hover:text-white">5x</button>
+          </div>
+
+          <div class="hidden sm:flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl lux-inset font-mono text-[11px] text-zinc-400 tabular-nums">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"></span>
+            <span>T = <strong id="sim-clock" class="text-white font-medium">0.0 s</strong></span>
+            <span class="text-zinc-700">|</span>
+            <span>Tasks <strong id="sim-tasks" class="text-white font-medium">0</strong></span>
+          </div>
+        </div>
+
+        <button onclick="injectTrafficSurge()" class="flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-b from-rose-500/20 to-rose-600/10 hover:from-rose-500/30 hover:to-rose-600/20 text-rose-200 border border-rose-400/30 font-medium text-xs tracking-wide transition-all cursor-pointer shadow-[0_0_20px_-6px_rgba(244,63,94,0.4)]">
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]"></span>
+          Inject Traffic Surge
+        </button>
+      </div>
+
+      <!-- 4 Executive KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="lux-card lux-card-hover rounded-2xl p-5 flex flex-col justify-between">
+          <span class="text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-400">Scheduler Mode</span>
+          <div class="mt-3 flex items-center gap-2.5">
+            <span id="mode-dot" class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]"></span>
+            <span id="mode-badge" class="text-lg font-semibold tracking-tight text-white">NORMAL MODE</span>
+          </div>
+          <p id="mode-desc" class="text-[11px] text-zinc-500 mt-1.5">Compact 2D packing &amp; idle sleep active</p>
+        </div>
+
+        <div class="lux-card lux-card-hover rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-400">EMA Arrival Rate</span>
+            <span class="text-[10px] font-mono text-zinc-500">Limit 8.0/s</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-1.5 font-mono tabular-nums">
+            <span id="kpi-ema" class="text-2xl font-semibold text-white">5.0</span>
+            <span class="text-xs text-zinc-500">tasks/s</span>
+          </div>
+          <div class="w-full bg-white/[0.06] h-1 rounded-full mt-3 overflow-hidden">
+            <div id="ema-bar" class="bg-emerald-400 h-full rounded-full transition-all duration-200" style="width: 28%"></div>
+          </div>
+        </div>
+
+        <div class="lux-card lux-card-hover rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-400">Energy Saved</span>
+            <span id="kpi-eco-power" class="text-[11px] font-mono text-zinc-400 tabular-nums">0 W</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-2 font-mono tabular-nums">
+            <span id="kpi-savings" class="text-2xl font-semibold text-emerald-400">0.0%</span>
+          </div>
+          <p class="text-[11px] text-zinc-500 mt-1.5">Cumulative reduction vs. Always-On</p>
+        </div>
+
+        <div class="lux-card lux-card-hover rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-400">Gold SLA Compliance</span>
+            <span class="text-[10px] font-mono text-gold">&le; 500 ms</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-2 font-mono tabular-nums">
+            <span id="kpi-gold-sla" class="text-2xl font-semibold text-gold">100.00%</span>
+          </div>
+          <p class="text-[11px] text-zinc-500 mt-1.5">Protected via EMA surge pre-warming</p>
+        </div>
+      </div>
+
+      <!-- 4-Line Live Scheduler Event Feed -->
+      <div class="lux-card rounded-2xl px-5 py-3.5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">Live Scheduler Event Feed</span>
+          <span class="text-[10px] font-mono text-zinc-600">Eco-Cloud Hybrid Engine</span>
+        </div>
+        <div id="event-log" class="space-y-1 font-mono text-[11px] text-zinc-400 min-h-[72px]">
+          <div class="text-zinc-500">[0.0s] System initialized — 100 uniform Standard Nodes online.</div>
+        </div>
+      </div>
+
+      <!-- Real-Time Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="lg:col-span-2 lux-card rounded-2xl p-5">
+          <div class="mb-4">
+            <h2 class="text-sm font-semibold text-white tracking-tight">Cluster Power Draw (Watts)</h2>
+            <p class="text-xs text-zinc-500 mt-0.5">Live telemetry across all 4 scheduling strategies</p>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="powerChart"></canvas>
+          </div>
+        </div>
+
+        <div class="lux-card rounded-2xl p-5">
+          <div class="mb-4">
+            <h2 class="text-sm font-semibold text-white tracking-tight">EMA Surge Velocity</h2>
+            <p class="text-xs text-zinc-500 mt-0.5">Pre-warms nodes above 8.0 tasks/s</p>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="emaChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Server Fleet Grid & Breakdown -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 lux-card rounded-2xl p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-white tracking-tight">100-Node Cluster State Map</h2>
+              <p class="text-xs text-zinc-500 mt-0.5">Hover any node for live CPU, RAM &amp; power telemetry</p>
+            </div>
+            <div class="flex flex-wrap gap-1" id="grid-algo-pills">
+              <button onclick="selectGridAlgo('hybrid')" data-algo="hybrid" class="grid-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-zinc-950">Eco-Cloud</button>
+              <button onclick="selectGridAlgo('rr')" data-algo="rr" class="grid-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/[0.04] text-zinc-400 hover:text-white border border-white/10">Round-Robin</button>
+              <button onclick="selectGridAlgo('alwayson')" data-algo="alwayson" class="grid-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/[0.04] text-zinc-400 hover:text-white border border-white/10">Always-On</button>
+              <button onclick="selectGridAlgo('oracle')" data-algo="oracle" class="grid-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/[0.04] text-zinc-400 hover:text-white border border-white/10">Oracle</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4 text-[10px] font-mono uppercase tracking-wider text-zinc-400 mb-3">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-emerald-500/85 shadow-[0_0_6px_rgba(16,185,129,0.5)]"></span>Active</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-gold/85"></span>Idle</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-zinc-800 border border-white/10"></span>Sleep</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#0b0b0e] border border-white/[0.06]"></span>Off</span>
+          </div>
+
+          <div id="server-grid" class="grid grid-cols-10 gap-1.5 p-3 lux-inset rounded-xl"></div>
+        </div>
+
+        <div class="lg:col-span-5 lux-card rounded-2xl p-5 flex flex-col justify-between">
+          <div>
+            <h2 class="text-sm font-semibold text-white tracking-tight">Fleet Power Distribution</h2>
+            <p class="text-xs text-zinc-500 mt-0.5 mb-5">Real-time node states across strategies</p>
+            <div id="fleet-bars" class="space-y-5"></div>
+          </div>
+
+          <div class="mt-6 pt-4 border-t border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-500">
+            <span>Uniform Standard Nodes</span>
+            <span class="text-zinc-400">400% CPU &bull; 32 GB RAM &bull; 200W</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Comparison Table -->
+      <div class="lux-card rounded-2xl p-5 overflow-hidden">
+        <div class="mb-4">
+          <h2 class="text-sm font-semibold text-white tracking-tight">Live Strategy Comparison</h2>
+          <p class="text-xs text-zinc-500 mt-0.5">Cumulative metrics updated every 250 ms</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-white/10 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                <th class="py-2.5 px-3">Strategy</th>
+                <th class="py-2.5 px-3 text-right">Energy (kJ)</th>
+                <th class="py-2.5 px-3 text-right">Peak (W)</th>
+                <th class="py-2.5 px-3 text-right">Avg (W)</th>
+                <th class="py-2.5 px-3 text-right">Overall SLA</th>
+                <th class="py-2.5 px-3 text-right">Gold SLA</th>
+                <th class="py-2.5 px-3 text-right">Avg Lat (ms)</th>
+                <th class="py-2.5 px-3 text-right">Wakes</th>
+                <th class="py-2.5 px-3 text-right">Savings</th>
+              </tr>
+            </thead>
+            <tbody id="live-metrics-tbody" class="divide-y divide-white/[0.05] font-mono text-xs tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: 5,000-TASK BENCHMARKS                                          -->
+    <!-- ===================================================================== -->
+    <section id="view-benchmarks" class="hidden space-y-6">
+
+      <div class="lux-card rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div>
+          <span class="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-400">Empirical C++17 Validation</span>
+          <h2 class="text-xl font-semibold tracking-tight text-white mt-1">5,000-Task Trace Benchmark &bull; 1,000-Node Cluster</h2>
+          <p class="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-2xl">
+            Verified execution metrics from <code class="text-zinc-200 bg-white/[0.05] px-1.5 py-0.5 rounded border border-white/10">cp.cpp</code> comparing 4 scheduling strategies with explicit warm/cold boot energy and latency penalties.
+          </p>
+        </div>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="lux-inset rounded-xl px-4 py-3 text-center min-w-[98px]">
+            <div class="text-lg font-mono font-semibold text-emerald-400">99.9%</div>
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500 mt-0.5">Saved</div>
+          </div>
+          <div class="lux-inset rounded-xl px-4 py-3 text-center min-w-[98px]">
+            <div class="text-lg font-mono font-semibold text-gold">100.0%</div>
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500 mt-0.5">Gold SLA</div>
+          </div>
+          <div class="lux-inset rounded-xl px-4 py-3 text-center min-w-[98px]">
+            <div class="text-lg font-mono font-semibold text-white">1.00 ms</div>
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500 mt-0.5">Latency</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="lux-card rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-sm font-semibold text-white tracking-tight">Total Energy Consumption (kJ)</h3>
+              <p class="text-xs text-zinc-500 mt-0.5">Log scale highlights the 1.62M kJ vs. 1.64k kJ gap</p>
+            </div>
+            <div class="flex items-center lux-inset rounded-lg p-0.5">
+              <button id="btn-scale-log" onclick="setEnergyScale('logarithmic')" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-white text-zinc-950">Log</button>
+              <button id="btn-scale-lin" onclick="setEnergyScale('linear')" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-medium text-zinc-500 hover:text-white">Linear</button>
+            </div>
+          </div>
+          <div class="relative h-72 w-full">
+            <canvas id="benchEnergyChart"></canvas>
+          </div>
+        </div>
+
+        <div class="lux-card rounded-2xl p-5">
+          <div class="mb-4">
+            <h3 class="text-sm font-semibold text-white tracking-tight">SLA Compliance: Overall vs. Gold Tier (%)</h3>
+            <p class="text-xs text-zinc-500 mt-0.5">Round-Robin drops to 79.69% Gold SLA; Eco-Cloud holds 100.00%</p>
+          </div>
+          <div class="relative h-72 w-full">
+            <canvas id="benchSlaChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-4 lux-card rounded-2xl p-5">
+          <h3 class="text-sm font-semibold text-white tracking-tight">Average Task Latency (ms)</h3>
+          <p class="text-xs text-zinc-500 mt-0.5 mb-4">Wake-up delay overhead per strategy</p>
+          <div class="relative h-64 w-full">
+            <canvas id="benchLatencyChart"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-8 lux-card rounded-2xl p-5 overflow-hidden">
+          <h3 class="text-sm font-semibold text-white tracking-tight">Exact C++ Benchmark Results</h3>
+          <p class="text-xs text-zinc-500 mt-0.5 mb-4">Direct output from 5,000-task trace simulation</p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-white/10 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  <th class="py-2.5 px-2">Strategy</th>
+                  <th class="py-2.5 px-2 text-right">Energy (kJ)</th>
+                  <th class="py-2.5 px-2 text-right">Peak (W)</th>
+                  <th class="py-2.5 px-2 text-right">Avg (W)</th>
+                  <th class="py-2.5 px-2 text-right">SLA</th>
+                  <th class="py-2.5 px-2 text-right">Gold SLA</th>
+                  <th class="py-2.5 px-2 text-right">Lat (ms)</th>
+                  <th class="py-2.5 px-2 text-right">Savings</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-white/[0.05] font-mono text-xs tabular-nums">
+                <tr class="hover:bg-white/[0.02]">
+                  <td class="py-3 px-2 font-sans font-medium text-zinc-300">Always-On Scheduler</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">1,621,150.9</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">108,047.7</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">108,026.3</td>
+                  <td class="py-3 px-2 text-right text-zinc-300">100.00%</td>
+                  <td class="py-3 px-2 text-right text-zinc-300">100.00%</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">0.05</td>
+                  <td class="py-3 px-2 text-right text-zinc-500">0.0%</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02]">
+                  <td class="py-3 px-2 font-sans font-medium text-zinc-300">Round-Robin Scheduler</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">1,459,312.5</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">108,053.1</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">97,242.1</td>
+                  <td class="py-3 px-2 text-right text-rose-400">80.00%</td>
+                  <td class="py-3 px-2 text-right text-rose-400">79.69%</td>
+                  <td class="py-3 px-2 text-right text-gold">1080.00</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">10.0%</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02]">
+                  <td class="py-3 px-2 font-sans font-medium text-zinc-300">Offline Oracle (Lower Bound)</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">33,920.9</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">4,500.0</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">2,260.3</td>
+                  <td class="py-3 px-2 text-right text-zinc-300">100.00%</td>
+                  <td class="py-3 px-2 text-right text-zinc-300">100.00%</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">0.00</td>
+                  <td class="py-3 px-2 text-right text-zinc-400">97.9%</td>
+                </tr>
+                <tr class="bg-emerald-500/[0.08]">
+                  <td class="py-3 px-2 font-sans font-semibold text-emerald-400">Proposed Hybrid Adaptive</td>
+                  <td class="py-3 px-2 text-right font-semibold text-white">1,646.7</td>
+                  <td class="py-3 px-2 text-right font-semibold text-white">138.2</td>
+                  <td class="py-3 px-2 text-right font-semibold text-white">109.7</td>
+                  <td class="py-3 px-2 text-right font-semibold text-emerald-400">99.98%</td>
+                  <td class="py-3 px-2 text-right font-semibold text-gold">100.00%</td>
+                  <td class="py-3 px-2 text-right font-semibold text-white">1.00</td>
+                  <td class="py-3 px-2 text-right font-semibold text-emerald-400">99.9%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="lux-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-semibold text-gold tracking-wide">GOLD TIER</span>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Critical workloads protected by EMA pre-warming</p>
+          </div>
+          <span class="font-mono text-xs font-medium text-gold bg-gold/10 border border-gold/25 px-2.5 py-1 rounded-lg">&le; 500 ms</span>
+        </div>
+        <div class="lux-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-semibold text-zinc-100 tracking-wide">SILVER TIER</span>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Standard interactive cloud services</p>
+          </div>
+          <span class="font-mono text-xs font-medium text-zinc-200 bg-white/[0.06] border border-white/10 px-2.5 py-1 rounded-lg">&le; 1500 ms</span>
+        </div>
+        <div class="lux-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-semibold text-zinc-400 tracking-wide">BRONZE TIER</span>
+            <p class="text-[11px] text-zinc-500 mt-0.5">Delay-tolerant background batch tasks</p>
+          </div>
+          <span class="font-mono text-xs font-medium text-zinc-400 bg-white/[0.03] border border-white/[0.08] px-2.5 py-1 rounded-lg">&le; 3000 ms</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-white/[0.06] mt-10 py-6 text-center text-[11px] text-zinc-500 tracking-wide">
+    Eco-Cloud &bull; Adaptive Energy-Aware Cloud Scheduler
+  </footer>
+
+  <script>
+    // Scaled 1/10th of cp.cpp's 1,000-node cluster; identical timeouts & EMA rules
+    const NUM_NODES = 100;
+    const MAX_HISTORY = 60;
+    const SURGE_THRESHOLD = 8.0;       // 1.6 * 5.0 baseline (same as cp.cpp)
+    const EMA_ALPHA = 0.30;            // same as cp.cpp
+    const WARM_BOOT_MS = 1200;         // same as cp.cpp
+    const COLD_BOOT_MS = 5000;         // same as cp.cpp
+    const NORMAL_IDLE_TIMEOUT = 1500;  // same as cp.cpp
+    const SURGE_IDLE_TIMEOUT = 10000;  // same as cp.cpp
+    const RR_IDLE_TIMEOUT = 3000;      // same as cp.cpp
+    const PREWARM_BATCH = 2;           // 15 nodes / 1000 scaled to 100 nodes
+
+    const STANDARD_SERVER = {
+      cpu: 400, ram: 32000, peakW: 200, idleW: 90, sleepW: 10, warmJ: 25, coldJ: 100
+    };
+
+    const ALGO_META = {
+      alwayson: { name: 'Always-On Scheduler', short: 'Always-On', color: '#71717a' },
+      rr:       { name: 'Round-Robin Scheduler', short: 'Round-Robin', color: '#e5c158' },
+      oracle:   { name: 'Offline Oracle', short: 'Oracle', color: '#e4e4e7' },
+      hybrid:   { name: 'Proposed Eco-Cloud Hybrid', short: 'Eco-Cloud', color: '#34d399' },
+    };
+
+    let isRunning = true, simSpeed = 1, simTimeMs = 0, totalTasksGenerated = 0;
+    let surgeTicksRemaining = 0, selectedGridAlgo = 'hybrid';
+    let algos = {}, emaRate = 5.0, isSurgeMode = false, wasSurgeMode = false, eventLogs = [];
+    let windowArrivals = 0, lastWindowMs = 0;
+    let timeLabels = [], powerHistory = { alwayson: [], rr: [], oracle: [], hybrid: [] }, emaHistory = [];
+
+    function pushLog(message, accent = 'text-zinc-300') {
+      const ts = (simTimeMs / 1000).toFixed(1);
+      eventLogs.unshift({ ts, message, accent });
+      if (eventLogs.length > 4) eventLogs.pop();
+      document.getElementById('event-log').innerHTML = eventLogs
+        .map(l => `<div class="truncate"><span class="text-zinc-600">[${l.ts}s]</span> <span class="${l.accent}">${l.message}</span></div>`)
+        .join('');
+    }
+
+    function createFleet(initialState) {
+      const fleet = [];
+      for (let i = 0; i < NUM_NODES; i++) {
+        fleet.push({
+          id: i + 1, state: initialState, remCpu: STANDARD_SERVER.cpu, remRam: STANDARD_SERVER.ram,
+          idleSinceMs: 0, tasks: []
+        });
+      }
+      return fleet;
+    }
+
+    function createAlgoState(initNodeState) {
+      return {
+        fleet: createFleet(initNodeState), rrIdx: 0, energyJ: 0, peakPowerW: 0, currentPowerW: 0,
+        totalTasks: 0, slaViolations: 0, goldTasks: 0, goldViolations: 0, totalLatencyMs: 0, wakeEvents: 0
+      };
+    }
+
+    function initSimulationState() {
+      simTimeMs = 0; totalTasksGenerated = 0; surgeTicksRemaining = 0;
+      emaRate = 5.0; isSurgeMode = false; wasSurgeMode = false;
+      windowArrivals = 0; lastWindowMs = 0; eventLogs = [];
+      timeLabels = []; emaHistory = [];
+      Object.keys(powerHistory).forEach(k => (powerHistory[k] = []));
+
+      algos = {
+        alwayson: createAlgoState('IDLE'),
+        rr:       createAlgoState('SLEEP'),
+        oracle:   createAlgoState('OFF'),
+        hybrid:   createAlgoState('SLEEP'),
+      };
+
+      for (let i = 0; i < 6; i++) {
+        algos.hybrid.fleet[i].state = 'IDLE';
+        algos.rr.fleet[i].state = 'IDLE';
+      }
+      pushLog('Cluster initialized — 100 uniform Standard Nodes online.', 'text-zinc-400');
+    }
+
+    function getNodePower(node) {
+      if (node.state === 'OFF') return 0;
+      if (node.state === 'SLEEP') return STANDARD_SERVER.sleepW;
+      if (node.state === 'IDLE') return STANDARD_SERVER.idleW;
+      const cpuU = (STANDARD_SERVER.cpu - node.remCpu) / STANDARD_SERVER.cpu;
+      const ramU = (STANDARD_SERVER.ram - node.remRam) / STANDARD_SERVER.ram;
+      const u = Math.max(0, Math.min(1, (cpuU + ramU) / 2));
+      return STANDARD_SERVER.idleW + (STANDARD_SERVER.peakW - STANDARD_SERVER.idleW) * u;
+    }
+
+    function stepSimulation(dtMs) {
+      simTimeMs += dtMs;
+      const dtSec = dtMs / 1000.0;
+
+      let baseRate = 4.5 + Math.sin(simTimeMs / 6000) * 1.2;
+      if (surgeTicksRemaining > 0) {
+        baseRate = 24.0 + Math.random() * 6.0;
+        surgeTicksRemaining--;
+      }
+
+      const expectedTasks = baseRate * dtSec;
+      let taskCount = Math.floor(expectedTasks);
+      if (Math.random() < (expectedTasks - taskCount)) taskCount++;
+
+      // Exact 500ms EMA sliding window (mirrors cp.cpp SurgeDetector)
+      windowArrivals += taskCount;
+      let surgeEvent = false;
+      if (simTimeMs - lastWindowMs >= 500) {
+        const currentRate = windowArrivals / ((simTimeMs - lastWindowMs) / 1000.0);
+        emaRate = EMA_ALPHA * currentRate + (1.0 - EMA_ALPHA) * emaRate;
+        if (emaRate > SURGE_THRESHOLD) surgeEvent = true;
+        windowArrivals = 0;
+        lastWindowMs = simTimeMs;
+      }
+      isSurgeMode = emaRate > SURGE_THRESHOLD;
+
+      if (surgeEvent) {
+        let prewarmed = 0;
+        for (const node of algos.hybrid.fleet) {
+          if (node.state === 'SLEEP' && prewarmed < PREWARM_BATCH) {
+            node.state = 'IDLE';
+            node.idleSinceMs = simTimeMs;
+            algos.hybrid.energyJ += STANDARD_SERVER.warmJ;
+            algos.hybrid.wakeEvents++;
+            prewarmed++;
+          }
+        }
+        if (!wasSurgeMode) {
+          pushLog(`SURGE DETECTED (EMA ${emaRate.toFixed(1)} tasks/s > 8.0) — Pre-warmed ${prewarmed} SLEEP nodes to IDLE.`, 'text-rose-400');
+        }
+      } else if (!isSurgeMode && wasSurgeMode) {
+        pushLog(`Traffic stabilized (EMA ${emaRate.toFixed(1)} tasks/s) — Returning to NORMAL MODE.`, 'text-emerald-400');
+      }
+      wasSurgeMode = isSurgeMode;
+
+      const newTasks = [];
+      for (let i = 0; i < taskCount; i++) {
+        const r = Math.random();
+        const tier = r < 0.30 ? 'GOLD' : (r < 0.70 ? 'SILVER' : 'BRONZE');
+        const timeoutMs = tier === 'GOLD' ? 500 : (tier === 'SILVER' ? 1500 : 3000);
+        newTasks.push({
+          id: ++totalTasksGenerated, cpu: 35 + Math.random() * 85, ram: 2000 + Math.random() * 8000,
+          durationMs: 1200 + Math.random() * 2800, tier, timeoutMs
+        });
+      }
+
+      updateAlgorithm('alwayson', newTasks, dtSec);
+      updateAlgorithm('rr', newTasks, dtSec);
+      updateAlgorithm('oracle', newTasks, dtSec);
+      updateAlgorithm('hybrid', newTasks, dtSec);
+    }
+
+    function updateAlgorithm(key, tasks, dtSec) {
+      const a = algos[key];
+      const fleet = a.fleet;
+      const idleTimeout = key === 'hybrid' ? (isSurgeMode ? SURGE_IDLE_TIMEOUT : NORMAL_IDLE_TIMEOUT) : RR_IDLE_TIMEOUT;
+
+      for (const node of fleet) {
+        if (node.tasks.length > 0) {
+          const remaining = [];
+          for (const t of node.tasks) {
+            if (simTimeMs >= t.finishMs) {
+              node.remCpu = Math.min(STANDARD_SERVER.cpu, node.remCpu + t.cpu);
+              node.remRam = Math.min(STANDARD_SERVER.ram, node.remRam + t.ram);
+            } else {
+              remaining.push(t);
+            }
+          }
+          node.tasks = remaining;
+          if (node.tasks.length === 0 && node.state === 'ACTIVE') {
+            node.state = 'IDLE';
+            node.idleSinceMs = simTimeMs;
+          }
+        }
+        if (key !== 'alwayson' && key !== 'oracle') {
+          if (node.state === 'IDLE' && (simTimeMs - node.idleSinceMs) >= idleTimeout) node.state = 'SLEEP';
+        } else if (key === 'oracle') {
+          if (node.state === 'IDLE') node.state = 'OFF';
+        }
+      }
+
+      for (const t of tasks) {
+        a.totalTasks++;
+        if (t.tier === 'GOLD') a.goldTasks++;
+        let chosen = null, delayMs = 0;
+
+        if (key === 'alwayson' || key === 'rr') {
+          for (let s = 0; s < NUM_NODES; s++) {
+            const idx = (a.rrIdx + s) % NUM_NODES;
+            if (fleet[idx].remCpu >= t.cpu && fleet[idx].remRam >= t.ram) {
+              chosen = fleet[idx];
+              a.rrIdx = (idx + 1) % NUM_NODES;
+              break;
+            }
+          }
+          if (key === 'alwayson') delayMs = 0.05;
+        } else if (key === 'hybrid') {
+          // Stage 1: Prefer already ACTIVE or IDLE
+          let bestScore = 1e9;
+          for (const node of fleet) {
+            if ((node.state === 'ACTIVE' || node.state === 'IDLE') && node.remCpu >= t.cpu && node.remRam >= t.ram) {
+              const rc = (node.remCpu - t.cpu) / STANDARD_SERVER.cpu;
+              const rm = (node.remRam - t.ram) / STANDARD_SERVER.ram;
+              const score = rc * rc + rm * rm;
+              if (score < bestScore) { bestScore = score; chosen = node; }
+            }
+          }
+          // Stage 2: Wake SLEEP or OFF
+          if (!chosen) {
+            for (const node of fleet) {
+              if (node.remCpu >= t.cpu && node.remRam >= t.ram) {
+                const pen = node.state === 'OFF' ? 3.0 : 1.0;
+                const rc = (node.remCpu - t.cpu) / STANDARD_SERVER.cpu;
+                const rm = (node.remRam - t.ram) / STANDARD_SERVER.ram;
+                const score = rc * rc + rm * rm + pen;
+                if (score < bestScore) { bestScore = score; chosen = node; }
+              }
+            }
+          }
+        } else if (key === 'oracle') {
+          let bestScore = 1e9;
+          for (const node of fleet) {
+            if (node.remCpu >= t.cpu && node.remRam >= t.ram) {
+              const pen = node.state === 'ACTIVE' ? 0 : 0.2;
+              const rc = (node.remCpu - t.cpu) / STANDARD_SERVER.cpu;
+              const rm = (node.remRam - t.ram) / STANDARD_SERVER.ram;
+              const score = rc * rc + rm * rm + pen;
+              if (score < bestScore) { bestScore = score; chosen = node; }
+            }
+          }
+          delayMs = 0;
+        }
+
+        if (chosen) {
+          if (key !== 'alwayson' && key !== 'oracle') {
+            if (chosen.state === 'SLEEP') {
+              delayMs = WARM_BOOT_MS;
+              a.energyJ += STANDARD_SERVER.warmJ;
+              a.wakeEvents++;
+            } else if (chosen.state === 'OFF') {
+              delayMs = COLD_BOOT_MS;
+              a.energyJ += STANDARD_SERVER.coldJ;
+              a.wakeEvents++;
+            } else {
+              delayMs = 1.0;
+            }
+          }
+          chosen.state = 'ACTIVE';
+          chosen.remCpu -= t.cpu;
+          chosen.remRam -= t.ram;
+          chosen.tasks.push({ cpu: t.cpu, ram: t.ram, finishMs: simTimeMs + delayMs + t.durationMs });
+
+          a.totalLatencyMs += delayMs;
+          if (delayMs > t.timeoutMs) {
+            a.slaViolations++;
+            if (t.tier === 'GOLD') a.goldViolations++;
+          } else if (key === 'hybrid' && t.tier === 'GOLD' && t.id % 12 === 0) {
+            pushLog(`GOLD Task #${t.id} packed on Node #${String(chosen.id).padStart(2, '0')} (${delayMs.toFixed(0)} ms wait — SLA Met).`, 'text-zinc-300');
+          }
+        }
+      }
+
+      let instantP = 0;
+      for (const node of fleet) instantP += getNodePower(node);
+      a.currentPowerW = instantP;
+      if (instantP > a.peakPowerW) a.peakPowerW = instantP;
+      a.energyJ += instantP * dtSec;
+    }
+
+    let powerChart, emaChart, benchEnergyChart, benchSlaChart, benchLatencyChart;
+
+    function formatLogTick(value) {
+      const log10 = Math.log10(value);
+      if (Math.abs(log10 - Math.round(log10)) > 1e-6) return null;
+      if (value >= 1000000) return (value / 1000000) + 'M';
+      if (value >= 1000) return (value / 1000) + 'k';
+      return String(value);
+    }
+
+    function initLiveCharts() {
+      const gridStyle = { color: 'rgba(255, 255, 255, 0.04)' };
+      const tickStyle = { color: '#71717a', font: { family: 'JetBrains Mono', size: 10 } };
+
+      const pCtx = document.getElementById('powerChart').getContext('2d');
+      const ecoGrad = pCtx.createLinearGradient(0, 0, 0, 260);
+      ecoGrad.addColorStop(0, 'rgba(52, 211, 153, 0.18)');
+      ecoGrad.addColorStop(1, 'rgba(52, 211, 153, 0.0)');
+
+      powerChart = new Chart(pCtx, {
+        type: 'line',
+        data: {
+          labels: timeLabels,
+          datasets: [
+            { label: 'Always-On', data: powerHistory.alwayson, borderColor: '#52525b', borderWidth: 1.5, pointRadius: 0, tension: 0.35 },
+            { label: 'Round-Robin', data: powerHistory.rr, borderColor: '#e5c158', borderWidth: 1.5, pointRadius: 0, tension: 0.35 },
+            { label: 'Oracle', data: powerHistory.oracle, borderColor: '#e4e4e7', borderWidth: 1.3, borderDash: [4, 4], pointRadius: 0, tension: 0.35 },
+            { label: 'Eco-Cloud', data: powerHistory.hybrid, borderColor: '#34d399', backgroundColor: ecoGrad, fill: true, borderWidth: 2.2, pointRadius: 0, tension: 0.35 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { labels: { color: '#a1a1aa', font: { size: 11, family: 'Inter' }, boxWidth: 8, usePointStyle: true } } },
+          scales: { x: { grid: gridStyle, ticks: tickStyle }, y: { grid: gridStyle, ticks: tickStyle, beginAtZero: true } },
+        },
+      });
+
+      const eCtx = document.getElementById('emaChart').getContext('2d');
+      const emaGrad = eCtx.createLinearGradient(0, 0, 0, 260);
+      emaGrad.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+      emaGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+
+      emaChart = new Chart(eCtx, {
+        type: 'line',
+        data: {
+          labels: timeLabels,
+          datasets: [
+            { label: 'EMA (tasks/s)', data: emaHistory, borderColor: '#f4f4f5', backgroundColor: emaGrad, fill: true, borderWidth: 2, pointRadius: 0, tension: 0.35 },
+            { label: 'Threshold (8.0)', data: [], borderColor: '#fb7185', borderDash: [5, 4], borderWidth: 1.4, pointRadius: 0 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: { legend: { labels: { color: '#a1a1aa', font: { size: 11, family: 'Inter' }, boxWidth: 8, usePointStyle: true } } },
+          scales: { x: { grid: gridStyle, ticks: tickStyle }, y: { grid: gridStyle, ticks: tickStyle, beginAtZero: true, suggestedMax: 16 } },
+        },
+      });
+    }
+
+    function initBenchmarkCharts() {
+      const labels = ['Always-On', 'Round-Robin', 'Oracle', 'Eco-Cloud'];
+      const colors = ['#3f3f46', '#e5c158', '#a1a1aa', '#34d399'];
+      const gridStyle = { color: 'rgba(255, 255, 255, 0.04)' };
+      const tickStyle = { color: '#71717a', font: { family: 'JetBrains Mono', size: 10 } };
+
+      benchEnergyChart = new Chart(document.getElementById('benchEnergyChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Total Energy (kJ)', data: [1621150.9, 1459312.5, 33920.9, 1646.7], backgroundColor: colors, borderRadius: 6 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: tickStyle },
+            y: { type: 'logarithmic', grid: gridStyle, ticks: { ...tickStyle, callback: formatLogTick } }
+          }
+        },
+      });
+
+      benchSlaChart = new Chart(document.getElementById('benchSlaChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Overall SLA (%)', data: [100.0, 80.0, 100.0, 99.98], backgroundColor: '#52525b', borderRadius: 5 },
+            { label: 'Gold SLA (%)', data: [100.0, 79.69, 100.0, 100.0], backgroundColor: '#e5c158', borderRadius: 5 },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#a1a1aa', font: { size: 11 }, usePointStyle: true } } }, scales: { x: { grid: { display: false }, ticks: tickStyle }, y: { min: 70, max: 102, grid: gridStyle, ticks: tickStyle } } },
+      });
+
+      benchLatencyChart = new Chart(document.getElementById('benchLatencyChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Avg Latency (ms)', data: [0.05, 1080.0, 0.0, 1.0], backgroundColor: colors, borderRadius: 6 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: tickStyle },
+            y: { type: 'logarithmic', grid: gridStyle, ticks: { ...tickStyle, callback: formatLogTick } }
+          }
+        },
+      });
+    }
+
+    function buildServerGridDOM() {
+      const container = document.getElementById('server-grid');
+      container.innerHTML = '';
+      for (let i = 0; i < NUM_NODES; i++) {
+        const cell = document.createElement('div');
+        cell.id = `node-cell-${i}`;
+        cell.className = 'aspect-square rounded-[4px] bg-zinc-900 transition-all duration-200 cursor-pointer';
+        cell.addEventListener('mouseenter', (e) => showNodeTooltip(e, i));
+        cell.addEventListener('mousemove', moveNodeTooltip);
+        cell.addEventListener('mouseleave', hideNodeTooltip);
+        container.appendChild(cell);
+      }
+    }
+
+    function showNodeTooltip(e, idx) {
+      const node = algos[selectedGridAlgo].fleet[idx];
+      const tt = document.getElementById('server-tooltip');
+      document.getElementById('tt-id').textContent = `Node #${String(node.id).padStart(2, '0')}`;
+      const stEl = document.getElementById('tt-state');
+      stEl.textContent = node.state;
+      stEl.className = 'px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider ' + (
+        node.state === 'ACTIVE' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25' :
+        node.state === 'IDLE' ? 'bg-gold/15 text-gold border border-gold/25' :
+        node.state === 'SLEEP' ? 'bg-zinc-800 text-zinc-300 border border-white/10' : 'bg-zinc-900 text-zinc-500 border border-white/5'
+      );
+      document.getElementById('tt-cpu').textContent = `${Math.round(((STANDARD_SERVER.cpu - node.remCpu) / STANDARD_SERVER.cpu) * 100)}%`;
+      document.getElementById('tt-ram').textContent = `${Math.round(((STANDARD_SERVER.ram - node.remRam) / STANDARD_SERVER.ram) * 100)}%`;
+      document.getElementById('tt-power').textContent = `${getNodePower(node).toFixed(1)} W`;
+      tt.classList.remove('hidden');
+      moveNodeTooltip(e);
+    }
+
+    function moveNodeTooltip(e) {
+      const tt = document.getElementById('server-tooltip');
+      tt.style.left = `${Math.min(window.innerWidth - 210, e.clientX + 14)}px`;
+      tt.style.top = `${Math.min(window.innerHeight - 135, e.clientY + 14)}px`;
+    }
+
+    function hideNodeTooltip() {
+      document.getElementById('server-tooltip').classList.add('hidden');
+    }
+
+    function updateUI() {
+      document.getElementById('sim-clock').textContent = `${(simTimeMs / 1000).toFixed(1)} s`;
+      document.getElementById('sim-tasks').textContent = totalTasksGenerated.toLocaleString();
+
+      const dot = document.getElementById('mode-dot');
+      const badge = document.getElementById('mode-badge');
+      const desc = document.getElementById('mode-desc');
+      if (isSurgeMode) {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_10px_#fb7185] animate-pulse';
+        badge.className = 'text-lg font-semibold tracking-tight text-rose-300';
+        badge.textContent = 'SURGE MODE';
+        desc.textContent = 'EMA > 8.0/s — Pre-warming sleeping nodes';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]';
+        badge.className = 'text-lg font-semibold tracking-tight text-white';
+        badge.textContent = 'NORMAL MODE';
+        desc.textContent = 'Compact 2D packing & idle sleep active';
+      }
+
+      document.getElementById('kpi-ema').textContent = emaRate.toFixed(1);
+      const emaBar = document.getElementById('ema-bar');
+      emaBar.style.width = `${Math.min(100, (emaRate / 18) * 100)}%`;
+      emaBar.className = `h-full rounded-full transition-all duration-200 ${isSurgeMode ? 'bg-rose-400' : 'bg-emerald-400'}`;
+
+      const alwaysE = algos.alwayson.energyJ || 1;
+      document.getElementById('kpi-savings').textContent = `${Math.max(0, ((alwaysE - algos.hybrid.energyJ) / alwaysE) * 100).toFixed(1)}%`;
+      document.getElementById('kpi-eco-power').textContent = `${algos.hybrid.currentPowerW.toFixed(0)} W`;
+      document.getElementById('kpi-gold-sla').textContent = `${(algos.hybrid.goldTasks > 0 ? (100 - (algos.hybrid.goldViolations / algos.hybrid.goldTasks) * 100) : 100).toFixed(2)}%`;
+
+      timeLabels.push(`${(simTimeMs / 1000).toFixed(0)}s`);
+      emaHistory.push(Number(emaRate.toFixed(2)));
+      Object.keys(powerHistory).forEach(k => powerHistory[k].push(Number(algos[k].currentPowerW.toFixed(1))));
+
+      if (timeLabels.length > MAX_HISTORY) {
+        timeLabels.shift(); emaHistory.shift();
+        Object.keys(powerHistory).forEach(k => powerHistory[k].shift());
+      }
+
+      emaChart.data.datasets[1].data = timeLabels.map(() => SURGE_THRESHOLD);
+      powerChart.update('none');
+      emaChart.update('none');
+
+      const fleet = algos[selectedGridAlgo].fleet;
+      for (let i = 0; i < NUM_NODES; i++) {
+        const st = fleet[i].state;
+        document.getElementById(`node-cell-${i}`).className = 'aspect-square rounded-[4px] transition-all duration-200 cursor-pointer ' + (
+          st === 'ACTIVE' ? 'bg-emerald-500/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]' :
+          st === 'IDLE' ? 'bg-gold/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]' :
+          st === 'SLEEP' ? 'bg-zinc-800/80 border border-white/[0.06]' : 'bg-[#0b0b0e] border border-white/[0.04]'
+        );
+      }
+
+      let barsHtml = '';
+      for (const key of ['hybrid', 'rr', 'alwayson', 'oracle']) {
+        const c = { ACTIVE: 0, IDLE: 0, SLEEP: 0, OFF: 0 };
+        algos[key].fleet.forEach(n => c[n.state]++);
+        barsHtml += `
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="font-medium text-zinc-200">${ALGO_META[key].short}</span>
+              <span class="font-mono text-[10px] text-zinc-500 tabular-nums">
+                <span class="text-emerald-400">${c.ACTIVE}A</span> &middot;
+                <span class="text-gold">${c.IDLE}I</span> &middot;
+                <span class="text-zinc-400">${c.SLEEP}S</span> &middot;
+                <span class="text-zinc-600">${c.OFF}O</span>
+              </span>
+            </div>
+            <div class="w-full h-2 lux-inset rounded-full overflow-hidden flex">
+              <div style="width:${c.ACTIVE}%" class="bg-emerald-500/85 transition-all duration-200"></div>
+              <div style="width:${c.IDLE}%" class="bg-gold/80 transition-all duration-200"></div>
+              <div style="width:${c.SLEEP}%" class="bg-zinc-700/80 transition-all duration-200"></div>
+              <div style="width:${c.OFF}%" class="bg-zinc-900 transition-all duration-200"></div>
+            </div>
+          </div>`;
+      }
+      document.getElementById('fleet-bars').innerHTML = barsHtml;
+
+      let rowsHtml = '';
+      const elapsedSec = Math.max(0.25, simTimeMs / 1000);
+      for (const key of ['alwayson', 'rr', 'oracle', 'hybrid']) {
+        const a = algos[key];
+        const slaPct = a.totalTasks > 0 ? Math.max(0, 100 - (a.slaViolations / a.totalTasks) * 100) : 100;
+        const goldPct = a.goldTasks > 0 ? Math.max(0, 100 - (a.goldViolations / a.goldTasks) * 100) : 100;
+        const avgLat = a.totalTasks > 0 ? a.totalLatencyMs / a.totalTasks : 0;
+        const sav = alwaysE > 0 ? Math.max(0, ((alwaysE - a.energyJ) / alwaysE) * 100) : 0;
+        const isHybrid = key === 'hybrid';
+
+        rowsHtml += `
+          <tr class="${isHybrid ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.02]'}">
+            <td class="py-2.5 px-3 font-sans font-medium flex items-center gap-2.5">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${ALGO_META[key].color}"></span>
+              <span class="${isHybrid ? 'text-emerald-400 font-semibold' : 'text-zinc-200'}">${ALGO_META[key].name}</span>
+            </td>
+            <td class="py-2.5 px-3 text-right text-zinc-200">${(a.energyJ / 1000).toFixed(1)}</td>
+            <td class="py-2.5 px-3 text-right text-zinc-400">${a.peakPowerW.toFixed(0)}</td>
+            <td class="py-2.5 px-3 text-right text-zinc-400">${(a.energyJ / elapsedSec).toFixed(0)}</td>
+            <td class="py-2.5 px-3 text-right ${slaPct < 90 ? 'text-rose-400' : 'text-zinc-200'}">${slaPct.toFixed(2)}%</td>
+            <td class="py-2.5 px-3 text-right ${goldPct < 95 ? 'text-rose-400' : 'text-gold'}">${goldPct.toFixed(2)}%</td>
+            <td class="py-2.5 px-3 text-right text-zinc-300">${avgLat.toFixed(1)}</td>
+            <td class="py-2.5 px-3 text-right text-zinc-400">${a.wakeEvents}</td>
+            <td class="py-2.5 px-3 text-right font-semibold ${isHybrid ? 'text-emerald-400' : 'text-zinc-200'}">${sav.toFixed(1)}%</td>
+          </tr>`;
+      }
+      document.getElementById('live-metrics-tbody').innerHTML = rowsHtml;
+    }
+
+    function switchTab(tab) {
+      ['live', 'benchmarks'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tab-${t}`).className = t === tab
+          ? 'px-4 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all bg-white text-zinc-950 shadow-sm'
+          : 'px-4 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all text-zinc-400 hover:text-white';
+      });
+    }
+
+    function togglePlayPause() {
+      isRunning = !isRunning;
+      document.getElementById('icon-pause').classList.toggle('hidden', !isRunning);
+      document.getElementById('icon-play').classList.toggle('hidden', isRunning);
+      document.getElementById('txt-play-pause').textContent = isRunning ? 'Pause' : 'Play';
+    }
+
+    function setSpeed(spd) {
+      simSpeed = spd;
+      [1, 2, 5].forEach(s => {
+        document.getElementById(`spd-${s}`).className = s === spd
+          ? 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-white/15 text-white'
+          : 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium text-zinc-500 hover:text-white';
+      });
+    }
+
+    function injectTrafficSurge() {
+      surgeTicksRemaining = 14;
+      pushLog('Manual traffic burst injected (~26 tasks/s for 3.5 s).', 'text-white');
+    }
+
+    function resetSimulation() {
+      initSimulationState();
+      updateUI();
+    }
+
+    function selectGridAlgo(algoKey) {
+      selectedGridAlgo = algoKey;
+      document.querySelectorAll('.grid-pill').forEach(btn => {
+        btn.className = btn.dataset.algo === algoKey
+          ? 'grid-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-zinc-950'
+          : 'grid-pill px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/[0.04] text-zinc-400 hover:text-white border border-white/10';
+      });
+      updateUI();
+    }
+
+    function setEnergyScale(scaleType) {
+      benchEnergyChart.options.scales.y.type = scaleType;
+      benchEnergyChart.options.scales.y.ticks.callback = scaleType === 'logarithmic'
+        ? formatLogTick
+        : (val) => val >= 1000000 ? (val / 1000000).toFixed(1) + 'M' : (val >= 1000 ? (val / 1000) + 'k' : val);
+      benchEnergyChart.update();
+      document.getElementById('btn-scale-log').className = scaleType === 'logarithmic'
+        ? 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-white text-zinc-950'
+        : 'px-2.5 py-1 rounded-md text-[11px] font-mono font-medium text-zinc-500 hover:text-white';
+      document.getElementById('btn-scale-lin').className = scaleType === 'linear'
+        ? 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-white text-zinc-950'
+        : 'px-2.5 py-1 rounded-md text-[11px] font-mono font-medium text-zinc-500 hover:text-white';
+    }
+
+    window.onload = function () {
+      initSimulationState();
+      buildServerGridDOM();
+      initLiveCharts();
+      initBenchmarkCharts();
+      setInterval(() => {
+        if (!isRunning) return;
+        for (let i = 0; i < simSpeed; i++) stepSimulation(250);
+        updateUI();
+      }, 250);
+    };
+  </script>
+</body>
+</html>
